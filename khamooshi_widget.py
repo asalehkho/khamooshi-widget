@@ -13,7 +13,7 @@ from tkinter import messagebox
 import outage_calendar
 import scheduler
 from outage_calendar import TEHRAN
-from outage_input import parse_schedule
+from outage_editor import OutageEditor
 
 
 def tnow():
@@ -146,10 +146,10 @@ class Widget:
         self.font = pick_font()
         self.tray = None
 
-        root.title("برنامه خاموشی برق - همدان")
+        root.title("خاموشی")
         root.configure(bg="#101418")
         root.resizable(True, True)
-        root.minsize(430, 340)
+        root.minsize(480, 345)
         root.attributes("-topmost", True)
 
         self.build_ui()
@@ -197,12 +197,12 @@ class Widget:
         # «باز کردن برنامه» همان راه بازگشت است. دکمه‌های دیگر هم همین مسیرند.
         menu = pystray.Menu(
             pystray.MenuItem("باز کردن برنامه", _act("show"), default=True),
-            pystray.MenuItem("ویرایش برنامه", _act("edit")),
+            pystray.MenuItem("اشتراک و برنامهٔ خاموشی", _act("edit")),
             pystray.MenuItem("خاموش کردن کامپیوتر", _act("shutdown")),
             pystray.MenuItem("خروج از ویژت", _act("quit")),
         )
         try:
-            self.tray = pystray.Icon("khamooshi", img, "برنامه خاموشی برق همدان", menu)
+            self.tray = pystray.Icon("khamooshi", img, "خاموشی", menu)
             self.tray.run_detached()
         except Exception as e:
             print("tray failed:", e)
@@ -217,6 +217,7 @@ class Widget:
         if kind == "show":
             self._show_window()
         elif kind == "edit":
+            self._show_window()
             self.open_editor()
         elif kind == "shutdown":
             self.confirm_shutdown()
@@ -249,13 +250,15 @@ class Widget:
         c = "#101418"
         top = tk.Frame(self.root, bg="#161c22", padx=14, pady=10)
         top.pack(side="top", fill="x")
-        tk.Label(top, text="⚡ برنامه خاموشی برق", font=(self.font, 13, "bold"),
+        tk.Label(top, text="⚡ خاموشی", font=(self.font, 13, "bold"),
                  bg="#161c22", fg="#e8eef4").pack(side="left")
         self.btn_top = tk.BooleanVar(value=True)
         tk.Checkbutton(top, text="همیشه روی بقیه", variable=self.btn_top,
                        command=self.toggle_topmost, bg="#161c22", fg="#9fb0c0",
                        activebackground="#161c22", activeforeground="#e8eef4",
                        font=(self.font, 9), selectcolor="#222b33").pack(side="right")
+        self.lbl_city = tk.Label(top, font=(self.font, 10), bg="#161c22", fg="#c7d3de")
+        self.lbl_city.pack(side="right", padx=12)
 
         # کارت اصلی: شمارش معکوس
         self.card = tk.Frame(self.root, bg="#1d242c", padx=18, pady=14)
@@ -266,7 +269,7 @@ class Widget:
         self.lbl_status.pack(fill="x")
         # شمارش معکوس: سه فیلد جدا تا ارقام فارسی جابه‌جا نشوند
         cf = tk.Frame(self.card, bg="#1d242c")
-        cf.pack(fill="x", pady=(2, 2))
+        cf.pack(pady=(2, 2))
         self.count_box = cf
         self.l_h = self._count_label(cf, 0)
         self.c1 = self._count_label(cf, 1, text=":", size=26)
@@ -283,10 +286,9 @@ class Widget:
         self.btn_alert.pack(fill="x", pady=(8, 0))
         self.btn_alert.pack_forget()
 
-        # دکمه بروزرسانی
         mid = tk.Frame(self.root, bg=c)
         mid.pack(fill="x", padx=12)
-        self.btn_refresh = tk.Button(mid, text="ویرایش برنامه",
+        self.btn_refresh = tk.Button(mid, text="اشتراک و برنامهٔ خاموشی",
                                      font=(self.font, 10), bg="#2b6cb0", fg="white",
                                      activebackground="#3182ce", bd=0,
                                      padx=12, pady=5, command=self.open_editor)
@@ -295,10 +297,10 @@ class Widget:
         self.lbl_meta.pack(side="right", pady=(2, 0))
 
         # لیست همه خاموشی‌ها
-        tk.Label(self.root, text="برنامه کامل هفته:", font=(self.font, 10, "bold"),
+        tk.Label(self.root, text="بازه‌های ثبت‌شده", font=(self.font, 10, "bold"),
                  bg=c, fg="#9fb0c0", anchor="e").pack(fill="x", padx=16, pady=(8, 2))
         self.listbox = tk.Listbox(self.root, font=(self.font, 10), bg="#161c22",
-                                  fg="#e8eef4", selectbackground="#2b6cb0",
+                                  fg="#e8eef4", disabledforeground="#c7d3de", selectbackground="#2b6cb0",
                                   relief="flat", height=6, bd=0, activestyle="none")
         self.listbox.pack(fill="both", expand=True, padx=12, pady=(0, 12))
         self.listbox.bind("<Button-1>", lambda e: "break")
@@ -357,37 +359,18 @@ class Widget:
         if getattr(self, "editor", None) is not None and self.editor.winfo_exists():
             self.editor.lift()
             return
-        editor = self.editor = tk.Toplevel(self.root)
-        editor.title("ویرایش برنامهٔ خاموشی")
-        editor.transient(self.root)
-        tk.Label(editor, text="پس از استعلام از برق من، هر بازه را در یک سطر بنویسید.").pack(padx=16, pady=(16, 4))
-        tk.Label(editor, text="تاریخ شمسی، ساعت شروع و ساعت پایان با فاصله").pack(padx=16)
-        tk.Label(editor, text="نمونهٔ قالب   ۱۴۰۶/۰۱/۰۱   ۱۴:۰۰   ۱۶:۰۰").pack(padx=16, pady=4)
-        rows = tk.Text(editor, width=48, height=8)
-        rows.pack(padx=16, pady=8)
-        for item in self.cache.get("outages", []):
-            rows.insert("end", f"{item['jalali']} {item['start']} {item['end']}\n")
-        enabled = tk.BooleanVar(value=self.cache.get("auto_shutdown", False))
-        tk.Checkbutton(editor, variable=enabled, text="خاموشی خودکار رایانه ۵ دقیقه پیش از قطع برق").pack(padx=16)
+        self.editor = OutageEditor(self.root, self.cache, self.save_profile)
 
-        def save():
-            try:
-                outages = parse_schedule(rows.get("1.0", "end"))
-                cached = {**self.cache, "ok": True, "error": None, "outages": outages,
-                          "auto_shutdown": enabled.get()}
-                save_cache(cached)
-            except (ValueError, RuntimeError, OSError) as error:
-                messagebox.showerror("ذخیره نشد", str(error), parent=editor)
-                return
-            self.cache = cached
-            self.render_list()
-            self.update_schedule_status()
-            editor.destroy()
-
-        tk.Button(editor, text="ذخیرهٔ برنامه", command=save).pack(pady=12)
-        rows.focus_set()
+    def save_profile(self, city, bill_id, outages, auto_shutdown):
+        stored = {**self.cache, "city": city, "bill_id": bill_id, "ok": True,
+                  "error": None, "outages": outages, "auto_shutdown": auto_shutdown}
+        save_cache(stored)
+        self.cache = stored
+        self.render_list()
+        self.update_schedule_status()
 
     def render_list(self):
+        self.lbl_city.config(text=self.cache.get("city") or "")
         self.listbox.config(state="normal")
         self.listbox.delete(0, "end")
         outages = self.cache.get("outages", [])
